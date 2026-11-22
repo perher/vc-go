@@ -14,7 +14,7 @@ import (
 	"net/http"
 	"testing"
 
-	"github.com/btcsuite/btcutil/base58"
+	"github.com/btcsuite/btcd/address/v2/base58"
 	"github.com/google/uuid"
 	jsonld "github.com/piprate/json-gold/ld"
 	"github.com/stretchr/testify/require"
