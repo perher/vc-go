@@ -50,9 +50,9 @@ func init() { // nolint:gochecknoinits
 
 	// init decode mode
 	decOpts := cbor.DecOptions{
-		DupMapKey:   cbor.DupMapKeyEnforcedAPF, // duplicated key not allowed
-		IndefLength: cbor.IndefLengthForbidden, // no streaming
-		IntDec:      cbor.IntDecConvertSigned,  // decode CBOR uint/int to Go int64
+		DupMapKey:   cbor.DupMapKeyEnforcedAPF,      // duplicated key not allowed
+		IndefLength: cbor.IndefLengthForbidden,      // no streaming
+		IntDec:      cbor.IntDecConvertSignedOrFail, // decode CBOR uint/int to Go int64, error on overflow
 	}
 	decOpts.TagsMd = cbor.TagsForbidden
 	decModeWithTagsForbidden, err = decOpts.DecMode()
