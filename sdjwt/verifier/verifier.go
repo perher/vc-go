@@ -34,7 +34,7 @@ import (
 	"github.com/trustbloc/vc-go/sdjwt/common"
 	utils "github.com/trustbloc/vc-go/util/maphelpers"
 
-	"github.com/go-jose/go-jose/v3/jwt"
+	"github.com/go-jose/go-jose/v4/jwt"
 )
 
 // parseOpts holds options for the SD-JWT parsing.

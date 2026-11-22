@@ -12,8 +12,8 @@ import (
 	"testing"
 	"time"
 
-	josejson "github.com/go-jose/go-jose/v3/json"
-	"github.com/go-jose/go-jose/v3/jwt"
+	josejson "github.com/go-jose/go-jose/v4/json"
+	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/mitchellh/mapstructure"
 	"github.com/stretchr/testify/require"
 )

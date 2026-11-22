@@ -27,7 +27,7 @@ import (
 	"os"
 	"path/filepath"
 
-	"github.com/go-jose/go-jose/v3"
+	"github.com/go-jose/go-jose/v4"
 	jsonld "github.com/piprate/json-gold/ld"
 	ldcontext "github.com/trustbloc/did-go/doc/ld/context"
 	ld "github.com/trustbloc/did-go/doc/ld/documentloader"

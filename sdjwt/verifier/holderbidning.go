@@ -14,7 +14,7 @@ package verifier
 import (
 	"fmt"
 
-	"github.com/go-jose/go-jose/v3/jwt"
+	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/mitchellh/mapstructure"
 
 	afgjwt "github.com/trustbloc/vc-go/jwt"

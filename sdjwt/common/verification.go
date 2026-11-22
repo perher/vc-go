@@ -15,7 +15,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/go-jose/go-jose/v3/jwt"
+	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/mitchellh/mapstructure"
 
 	"github.com/trustbloc/kms-go/doc/jose"

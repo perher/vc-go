@@ -8,7 +8,7 @@ package verifiable
 import (
 	"fmt"
 
-	josejwt "github.com/go-jose/go-jose/v3/jwt"
+	josejwt "github.com/go-jose/go-jose/v4/jwt"
 	"github.com/veraison/go-cose"
 
 	"github.com/trustbloc/vc-go/cwt"

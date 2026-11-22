@@ -13,7 +13,7 @@ import (
 	"github.com/trustbloc/kms-go/doc/jose/jwk"
 	kmsapi "github.com/trustbloc/kms-go/spi/kms"
 
-	gojose "github.com/go-jose/go-jose/v3"
+	gojose "github.com/go-jose/go-jose/v4"
 
 	"github.com/trustbloc/vc-go/crypto-ext/pubkey"
 	"github.com/trustbloc/vc-go/crypto-ext/testutil"
