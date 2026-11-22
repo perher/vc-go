@@ -1913,12 +1913,12 @@ func typeFoundInContext(typ string, ctxObj *ld.Context) ([]string, error) {
 		return nil, nil
 	}
 
-	id, ok := td["@id"].(string)
-	if ok {
+	id := td.ID
+	if id != "" {
 		out = append(out, id)
 	}
 
-	tdCtx, ok := td["@context"].(map[string]any)
+	tdCtx, ok := td.Context.(map[string]any)
 	if !ok {
 		return out, nil
 	}

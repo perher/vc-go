@@ -20,7 +20,7 @@ require (
 	github.com/kawamuray/jsonpath v0.0.0-20210127151053-2ab0d7f0a6ad
 	github.com/mitchellh/mapstructure v1.5.0
 	github.com/multiformats/go-multibase v0.3.0
-	github.com/piprate/json-gold v0.5.1-0.20230111113000-6ddbe6e6f19f
+	github.com/piprate/json-gold v0.9.1
 	github.com/samber/lo v1.53.0
 	github.com/stretchr/testify v1.12.1
 	github.com/theory/jsonpath v0.12.3
@@ -36,6 +36,7 @@ require (
 require (
 	github.com/IBM/mathlib v0.3.2 // indirect
 	github.com/bits-and-blooms/bitset v1.30.0 // indirect
+	github.com/cayleygraph/quad v1.3.0 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/consensys/gnark-crypto v0.22.0 // indirect
@@ -62,4 +63,4 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 )
 
-replace github.com/piprate/json-gold v0.5.1-0.20230111113000-6ddbe6e6f19f => github.com/trustbloc/json-gold v0.5.2-0.20241206130328-d2135d9f36a8
+replace github.com/piprate/json-gold => github.com/perher/json-gold v0.9.1-fix.1
