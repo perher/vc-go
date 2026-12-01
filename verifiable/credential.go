@@ -7,6 +7,7 @@ package verifiable
 
 import (
 	"bytes"
+	"context"
 	"crypto"
 	"encoding/binary"
 	"encoding/hex"
@@ -28,6 +29,7 @@ import (
 	"github.com/trustbloc/kms-go/doc/jose"
 	"github.com/veraison/go-cose"
 	"github.com/xeipuuv/gojsonschema"
+	"golang.org/x/sync/singleflight"
 
 	util "github.com/trustbloc/did-go/doc/util/time"
 
@@ -675,6 +677,7 @@ type CredentialSchemaLoader struct {
 	schemaDownloadClient *http.Client
 	cache                SchemaCache
 	jsonLoader           gojsonschema.JSONLoader
+	downloads            singleflight.Group
 }
 
 // CredentialSchemaLoaderBuilder defines a builder of CredentialSchemaLoader.
@@ -1151,6 +1154,7 @@ type credentialOpts struct {
 	cwtProofChecker      cwt.ProofChecker
 	disabledCustomSchema bool
 	schemaLoader         *CredentialSchemaLoader
+	schemaDownloadCtx    context.Context //nolint:containedctx
 	modelValidationMode  vcModelValidationMode
 	allowedContexts      map[string]bool
 	allowedCustomTypes   map[string]bool
@@ -1255,6 +1259,13 @@ func WithCWTProofChecker(verifier cwt.ProofChecker) CredentialOpt {
 func WithCredentialSchemaLoader(loader *CredentialSchemaLoader) CredentialOpt {
 	return func(opts *credentialOpts) {
 		opts.schemaLoader = loader
+	}
+}
+
+// WithSchemaDownloadContext sets the context used for credential schema downloads.
+func WithSchemaDownloadContext(ctx context.Context) CredentialOpt {
+	return func(opts *credentialOpts) {
+		opts.schemaDownloadCtx = ctx
 	}
 }
 
@@ -2208,28 +2219,31 @@ func SerializeSubject(subject []Subject) interface{} {
 // validateCredentialUsingJSONSchema validates that the Verifiable Credential
 // conforms to the serialization of the Verifiable Credential data model
 // (https://w3c.github.io/vc-data-model/#example-1-a-simple-example-of-a-verifiable-credential)
+// and to every JSON schema declared in its credentialSchema.
 func validateCredentialUsingJSONSchema(vcJSON JSONObject, vcc *CredentialContents, opts *credentialOpts) error {
-	schemaLoader, err := getSchemaLoader(vcc, opts)
+	schemaLoaders, err := getSchemaLoaders(vcc, opts)
 	if err != nil {
 		return fmt.Errorf("get schema loader: %w", err)
 	}
 
 	loader := gojsonschema.NewGoLoader(vcJSON)
 
-	result, err := gojsonschema.Validate(schemaLoader, loader)
-	if err != nil {
-		return fmt.Errorf("validation of verifiable credential: %w", err)
-	}
+	for _, schemaLoader := range schemaLoaders {
+		result, err := gojsonschema.Validate(schemaLoader, loader)
+		if err != nil {
+			return fmt.Errorf("validation of verifiable credential: %w", err)
+		}
 
-	if !result.Valid() {
-		errMsg := describeSchemaValidationError(result, "verifiable credential")
-		return errors.New(errMsg)
+		if !result.Valid() {
+			errMsg := describeSchemaValidationError(result, "verifiable credential")
+			return errors.New(errMsg)
+		}
 	}
 
 	return nil
 }
 
-func getSchemaLoader(vcc *CredentialContents, opts *credentialOpts) (gojsonschema.JSONLoader, error) {
+func getSchemaLoaders(vcc *CredentialContents, opts *credentialOpts) ([]gojsonschema.JSONLoader, error) {
 	var schemaLoader gojsonschema.JSONLoader
 
 	if IsBaseContext(vcc.Context, V2ContextURI) {
@@ -2239,26 +2253,35 @@ func getSchemaLoader(vcc *CredentialContents, opts *credentialOpts) (gojsonschem
 	}
 
 	if opts.disabledCustomSchema {
-		return schemaLoader, nil
+		return []gojsonschema.JSONLoader{schemaLoader}, nil
 	}
 
 	if opts.defaultSchema != "" {
-		return gojsonschema.NewStringLoader(opts.defaultSchema), nil
+		return []gojsonschema.JSONLoader{gojsonschema.NewStringLoader(opts.defaultSchema)}, nil
 	}
 
 	if opts.defaultSchemaLoader != nil {
-		return gojsonschema.NewStringLoader(opts.defaultSchemaLoader(vcc)), nil
+		return []gojsonschema.JSONLoader{gojsonschema.NewStringLoader(opts.defaultSchemaLoader(vcc))}, nil
 	}
+
+	loaders := []gojsonschema.JSONLoader{schemaLoader}
+	seen := make(map[string]struct{}, len(vcc.Schemas))
 
 	for _, schema := range vcc.Schemas {
 		switch schema.Type {
 		case jsonSchema2018Type, jsonSchemaType:
+			if _, ok := seen[schema.ID]; ok {
+				continue
+			}
+
+			seen[schema.ID] = struct{}{}
+
 			customSchemaData, err := getJSONSchema(schema.ID, opts)
 			if err != nil {
 				return nil, fmt.Errorf("load of custom credential schema from %s: %w", schema.ID, err)
 			}
 
-			return gojsonschema.NewBytesLoader(customSchemaData), nil
+			loaders = append(loaders, gojsonschema.NewBytesLoader(customSchemaData))
 		//TODO: add support for JSON Schema Credential
 		case jsonSchemaCredentialType:
 			// TODO: should unsupported schema type be ignored or should this cause an error?
@@ -2269,7 +2292,7 @@ func getSchemaLoader(vcc *CredentialContents, opts *credentialOpts) (gojsonschem
 		}
 	}
 
-	return schemaLoader, nil
+	return loaders, nil
 }
 
 type schemaOpts struct {
@@ -2343,28 +2366,59 @@ func getJSONSchema(url string, opts *credentialOpts) ([]byte, error) {
 	loader := opts.schemaLoader
 	cache := loader.cache
 
-	if cache == nil {
-		return loadJSONSchema(url, loader.schemaDownloadClient)
+	if cache != nil {
+		if cachedBytes, ok := cache.Get(url); ok {
+			return cachedBytes, nil
+		}
 	}
 
-	// Check the cache first.
-	if cachedBytes, ok := cache.Get(url); ok {
-		return cachedBytes, nil
+	// TODO pass ctx as paramm
+	ctx := opts.schemaDownloadCtx
+	if ctx == nil {
+		ctx = context.TODO()
 	}
 
-	schemaBytes, err := loadJSONSchema(url, loader.schemaDownloadClient)
-	if err != nil {
-		return nil, err
+	// the download is shared, so one caller giving up must not fail the others
+	downloadCtx := context.WithoutCancel(ctx)
+
+	ch := loader.downloads.DoChan(url, func() (interface{}, error) {
+		// a download that completed after the cache lookup above is reused
+		if cache != nil {
+			if cachedBytes, ok := cache.Get(url); ok {
+				return cachedBytes, nil
+			}
+		}
+
+		schemaBytes, err := loadJSONSchema(downloadCtx, url, loader.schemaDownloadClient)
+		if err != nil {
+			return nil, err
+		}
+
+		if cache != nil {
+			cache.Put(url, schemaBytes)
+		}
+
+		return schemaBytes, nil
+	})
+
+	select {
+	case <-ctx.Done():
+		return nil, fmt.Errorf("load credential schema: %w", context.Cause(ctx))
+	case res := <-ch:
+		if res.Err != nil {
+			return nil, res.Err
+		}
+		return res.Val.([]byte), nil //nolint:forcetypeassert,errcheck
 	}
-
-	// Put the loaded schema into cache
-	cache.Put(url, schemaBytes)
-
-	return schemaBytes, nil
 }
 
-func loadJSONSchema(url string, client *http.Client) ([]byte, error) {
-	resp, err := client.Get(url)
+func loadJSONSchema(ctx context.Context, url string, client *http.Client) ([]byte, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
+	if err != nil {
+		return nil, fmt.Errorf("load credential schema: %w", err)
+	}
+
+	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("load credential schema: %w", err)
 	}

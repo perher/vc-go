@@ -12,10 +12,14 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/piprate/json-gold/ld"
@@ -1570,6 +1574,103 @@ func TestCustomCredentialJsonSchemaValidator2018(t *testing.T) {
 	})
 }
 
+func TestCustomCredentialJsonSchemas(t *testing.T) {
+	t.Parallel()
+
+	newSchemaServer := func(t *testing.T, requiredField string, hits *atomic.Int32) *httptest.Server {
+		t.Helper()
+		srv := httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, _ *http.Request) {
+			hits.Add(1)
+
+			_ = json.NewEncoder(res).Encode(map[string]interface{}{ //nolint:errcheck
+				"type":     "object",
+				"required": []string{requiredField},
+			})
+		}))
+		t.Cleanup(srv.Close)
+		return srv
+	}
+
+	tests := []struct {
+		name         string
+		fields       []string
+		dropField    string
+		dupFirst     bool
+		wantErr      string
+		wantFirstHit int32
+	}{
+		{
+			name:         "validates against every declared schema",
+			fields:       []string{"referenceNumber", "registrationNumber"},
+			wantFirstHit: 1,
+		},
+		{
+			name:         "fails the first declared schema",
+			fields:       []string{"registrationNumber"},
+			wantErr:      "referenceNumber is required",
+			wantFirstHit: 1,
+		},
+		{
+			name:         "fails the second declared schema",
+			fields:       []string{"referenceNumber"},
+			wantErr:      "registrationNumber is required",
+			wantFirstHit: 1,
+		},
+		{
+			name:         "fails the default schema",
+			fields:       []string{"referenceNumber", "registrationNumber"},
+			dropField:    "issuanceDate",
+			wantErr:      "issuanceDate is required",
+			wantFirstHit: 1,
+		},
+		{
+			name:         "downloads a duplicate schema once",
+			fields:       []string{"referenceNumber", "registrationNumber"},
+			dupFirst:     true,
+			wantFirstHit: 1,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var firstHits, secondHits atomic.Int32
+			first := newSchemaServer(t, "referenceNumber", &firstHits)
+			second := newSchemaServer(t, "registrationNumber", &secondHits)
+			schemas := []interface{}{
+				map[string]interface{}{"id": first.URL, "type": "JsonSchemaValidator2018"},
+				map[string]interface{}{"id": second.URL, "type": "JsonSchema"},
+			}
+			if tc.dupFirst {
+				schemas = append(schemas, map[string]interface{}{"id": first.URL, "type": "JsonSchema"})
+			}
+
+			var raw JSONObject
+			err := json.Unmarshal([]byte(v1ValidCredential), &raw)
+			require.NoError(t, err)
+
+			raw[jsonFldSchema] = schemas
+			for i, field := range tc.fields {
+				raw[field] = i + 1
+			}
+			delete(raw, tc.dropField)
+
+			vcBytes, err := json.Marshal(raw)
+			require.NoError(t, err)
+
+			_, err = parseTestCredential(t, vcBytes, WithDisabledProofCheck())
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+
+			require.Equal(t, tc.wantFirstHit, firstHits.Load())
+		})
+	}
+}
+
 func TestDownloadCustomSchema(t *testing.T) {
 	t.Parallel()
 
@@ -1660,6 +1761,59 @@ func TestDownloadCustomSchema(t *testing.T) {
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "credential schema endpoint HTTP failure")
 		require.Nil(t, customSchema)
+	})
+}
+
+type roundTripperFunc func(req *http.Request) (*http.Response, error)
+
+func (f roundTripperFunc) RoundTrip(req *http.Request) (*http.Response, error) {
+	return f(req)
+}
+
+func TestDownloadCustomSchema_Concurrent(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		const (
+			loads     = 5
+			schemaURL = "https://issuer.example/schema.json"
+			schema    = `{"type": "object"}`
+		)
+
+		var downloads atomic.Int32
+
+		release := make(chan struct{})
+		client := &http.Client{Transport: roundTripperFunc(func(*http.Request) (*http.Response, error) {
+			downloads.Add(1)
+			<-release
+			return &http.Response{
+				StatusCode: http.StatusOK,
+				Body:       io.NopCloser(strings.NewReader(schema)),
+			}, nil
+		})}
+		opts := &credentialOpts{schemaLoader: NewCredentialSchemaLoaderBuilder().
+			SetSchemaDownloadClient(client).
+			Build()}
+
+		var wg sync.WaitGroup
+
+		got := make([][]byte, loads)
+		errs := make([]error, loads)
+
+		for i := range loads {
+			wg.Go(func() { got[i], errs[i] = getJSONSchema(schemaURL, opts) })
+		}
+
+		// every load is now either downloading or waiting for the download
+		synctest.Wait()
+		require.Equal(t, int32(1), downloads.Load())
+		close(release)
+		wg.Wait()
+
+		for i := range loads {
+			require.NoError(t, errs[i])
+			require.JSONEq(t, schema, string(got[i]))
+		}
 	})
 }
 
