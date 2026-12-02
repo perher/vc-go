@@ -12,14 +12,13 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
-	"testing/synctest"
 	"time"
 
 	"github.com/piprate/json-gold/ld"
@@ -1667,6 +1666,121 @@ func TestCustomCredentialJsonSchemas(t *testing.T) {
 			}
 
 			require.Equal(t, tc.wantFirstHit, firstHits.Load())
+		})
+	}
+}
+
+func TestCustomCredentialJsonSchemaRemoteRef(t *testing.T) {
+	t.Parallel()
+
+	refSchemaFile := filepath.Join(t.TempDir(), "ref.json")
+	err := os.WriteFile(refSchemaFile, []byte(`{"not": {}}`), 0o600)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name          string
+		schema        string
+		field         interface{}
+		deny          string
+		wantErr       string
+		wantRefFetch  bool
+		wantServerRef int32
+	}{
+		{
+			name:          "remote ref is enforced",
+			schema:        `{"$ref": "%s/ref.json#/definitions/ref"}`,
+			wantErr:       "referenceNumber is required",
+			wantRefFetch:  true,
+			wantServerRef: 1,
+		},
+		{
+			name:          "remote ref is satisfied",
+			schema:        `{"$ref": "%s/ref.json#/definitions/ref"}`,
+			field:         1,
+			wantRefFetch:  true,
+			wantServerRef: 1,
+		},
+		{
+			name:          "remote ref denied by the schema download client",
+			schema:        `{"$ref": "%s/ref.json#/definitions/ref"}`,
+			deny:          "/ref.json",
+			wantErr:       "denied",
+			wantRefFetch:  true,
+			wantServerRef: 0,
+		},
+		{
+			name:    "file ref is not read from the local file system",
+			schema:  `{"$ref": "file://` + filepath.ToSlash(refSchemaFile) + `"}`,
+			wantErr: "unsupported protocol scheme",
+		},
+		{
+			name: "json schema meta schema ref is not downloaded",
+			schema: `{"properties": {"referenceNumber": ` +
+				`{"$ref": "http://json-schema.org/draft-07/schema#/definitions/nonNegativeInteger"}}}`,
+			field:   -1,
+			wantErr: "referenceNumber: Must be greater than or equal to 0",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+
+			var serverRefHits atomic.Int32
+
+			var srv *httptest.Server
+			srv = httptest.NewServer(http.HandlerFunc(func(res http.ResponseWriter, req *http.Request) {
+				switch req.URL.Path {
+				case "/schema.json":
+					_, _ = fmt.Fprintf(res, tc.schema, srv.URL) //nolint:errcheck
+				case "/ref.json":
+					serverRefHits.Add(1)
+					_, _ = res.Write([]byte( //nolint:errcheck
+						`{"definitions": {"ref": {"type": "object", "required": ["referenceNumber"]}}}`))
+				default:
+					res.WriteHeader(http.StatusNotFound)
+				}
+			}))
+			t.Cleanup(srv.Close)
+
+			var clientRefFetch atomic.Bool
+			client := &http.Client{Transport: roundTripperFunc(func(req *http.Request) (*http.Response, error) {
+				if req.URL.Path == "/ref.json" {
+					clientRefFetch.Store(true)
+				}
+				if req.URL.Scheme == "http" && req.URL.Host != strings.TrimPrefix(srv.URL, "http://") {
+					return nil, fmt.Errorf("egress to %s denied", req.URL.Host)
+				}
+				if tc.deny != "" && req.URL.Path == tc.deny {
+					return nil, fmt.Errorf("egress to %s denied", req.URL)
+				}
+				return http.DefaultTransport.RoundTrip(req)
+			})}
+
+			var raw JSONObject
+			err := json.Unmarshal([]byte(v1ValidCredential), &raw)
+			require.NoError(t, err)
+
+			raw[jsonFldSchema] = []interface{}{
+				map[string]interface{}{"id": srv.URL + "/schema.json", "type": "JsonSchema"},
+			}
+			if tc.field != nil {
+				raw["referenceNumber"] = tc.field
+			}
+
+			vcBytes, err := json.Marshal(raw)
+			require.NoError(t, err)
+
+			loader := NewCredentialSchemaLoaderBuilder().SetSchemaDownloadClient(client).Build()
+			_, err = parseTestCredential(t, vcBytes, WithDisabledProofCheck(), WithCredentialSchemaLoader(loader))
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+
+			require.Equal(t, tc.wantRefFetch, clientRefFetch.Load(), "ref fetched with the schema download client")
+			require.Equal(t, tc.wantServerRef, serverRefHits.Load(), "ref downloads")
 		})
 	}
 }

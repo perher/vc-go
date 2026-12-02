@@ -10,7 +10,9 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 
+	"github.com/xeipuuv/gojsonreference"
 	"github.com/xeipuuv/gojsonschema"
 	"golang.org/x/sync/singleflight"
 )
@@ -223,4 +225,71 @@ func loadJSONSchema(ctx context.Context, url string, client *http.Client) ([]byt
 	}
 
 	return gotBody, nil
+}
+
+// downloadedSchemaLoader is a downloaded credential schema whose remote references are downloaded like the schema
+// itself. gojsonschema would otherwise fetch them with http.Get and read file references from the local file system.
+type downloadedSchemaLoader struct {
+	gojsonschema.JSONLoader
+	factory schemaRefLoaderFactory
+}
+
+func (l downloadedSchemaLoader) LoaderFactory() gojsonschema.JSONLoaderFactory {
+	return l.factory
+}
+
+type schemaRefLoaderFactory struct {
+	opts *credentialOpts
+}
+
+func (f schemaRefLoaderFactory) New(source string) gojsonschema.JSONLoader {
+	return &schemaRefLoader{source: source, opts: f.opts}
+}
+
+type schemaRefLoader struct {
+	source string
+	opts   *credentialOpts
+}
+
+func (l *schemaRefLoader) JsonSource() interface{} { //nolint:revive,stylecheck // gojsonschema interface
+	return l.source
+}
+
+func (l *schemaRefLoader) JsonReference() (gojsonreference.JsonReference, error) { //nolint:revive,stylecheck
+	return gojsonreference.NewJsonReference(l.source)
+}
+
+func (l *schemaRefLoader) LoaderFactory() gojsonschema.JSONLoaderFactory {
+	return schemaRefLoaderFactory{opts: l.opts}
+}
+
+// LoadJSON loads the whole document of the reference; gojsonschema resolves the fragment.
+func (l *schemaRefLoader) LoadJSON() (interface{}, error) {
+	ref, err := url.Parse(l.source)
+	if err != nil {
+		return nil, fmt.Errorf("credential schema reference %q: %w", l.source, err)
+	}
+
+	ref.Fragment = ""
+	ref.RawFragment = ""
+	docURL := ref.String()
+
+	// gojsonschema embeds these and never downloads them, which keeps them working offline
+	if _, ok := jsonSchemaMetaSchemas[docURL]; ok {
+		return gojsonschema.NewReferenceLoader(docURL).LoadJSON()
+	}
+
+	schemaData, err := getJSONSchema(docURL, l.opts)
+	if err != nil {
+		return nil, fmt.Errorf("load of credential schema reference %s: %w", docURL, err)
+	}
+
+	return gojsonschema.NewBytesLoader(schemaData).LoadJSON()
+}
+
+//nolint:gochecknoglobals
+var jsonSchemaMetaSchemas = map[string]struct{}{
+	"http://json-schema.org/draft-04/schema": {},
+	"http://json-schema.org/draft-06/schema": {},
+	"http://json-schema.org/draft-07/schema": {},
 }

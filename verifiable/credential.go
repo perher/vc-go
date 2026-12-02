@@ -2217,7 +2217,10 @@ func getSchemaLoaders(vcc *CredentialContents, opts *credentialOpts) ([]gojsonsc
 				return nil, fmt.Errorf("load of custom credential schema from %s: %w", schema.ID, err)
 			}
 
-			loaders = append(loaders, gojsonschema.NewBytesLoader(customSchemaData))
+			loaders = append(loaders, downloadedSchemaLoader{
+				JSONLoader: gojsonschema.NewBytesLoader(customSchemaData),
+				factory:    schemaRefLoaderFactory{opts: opts},
+			})
 		//TODO: add support for JSON Schema Credential
 		case jsonSchemaCredentialType:
 			// TODO: should unsupported schema type be ignored or should this cause an error?
