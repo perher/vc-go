@@ -19,7 +19,9 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
+	"github.com/go-jose/go-jose/v3/jwt"
 	vdrapi "github.com/trustbloc/did-go/vdr/api"
 
 	"github.com/trustbloc/vc-go/status/internal/identityhub"
@@ -28,18 +30,45 @@ import (
 
 // Resolver resolves credential status list VCs.
 type Resolver struct {
-	client      *http.Client
-	bearerToken string
-	didResolver vdrapi.Registry
+	client         *http.Client
+	bearerToken    string
+	didResolver    vdrapi.Registry
+	proofCheckOpts []verifiable.CredentialOpt
+	validityLeeway time.Duration
+}
+
+// ResolverOpt is a resolver option.
+type ResolverOpt func(r *Resolver)
+
+// WithProofCheck makes Resolve verify status list VCs with opts, typically
+// verifiable.WithProofChecker, a VC without a proof is rejected.
+func WithProofCheck(opts ...verifiable.CredentialOpt) ResolverOpt {
+	return func(r *Resolver) {
+		r.proofCheckOpts = append([]verifiable.CredentialOpt{}, opts...)
+	}
+}
+
+// WithValidityLeeway accepts a status list VC that becomes valid up to leeway in the future.
+func WithValidityLeeway(leeway time.Duration) ResolverOpt {
+	return func(r *Resolver) {
+		r.validityLeeway = leeway
+	}
 }
 
 // NewResolver creates a Resolver.
-func NewResolver(client *http.Client, didResolver vdrapi.Registry, bearerToken string) *Resolver {
-	return &Resolver{
-		client:      client,
-		bearerToken: bearerToken,
-		didResolver: didResolver,
+func NewResolver(client *http.Client, didResolver vdrapi.Registry, bearerToken string, opts ...ResolverOpt) *Resolver {
+	r := &Resolver{
+		client:         client,
+		bearerToken:    bearerToken,
+		didResolver:    didResolver,
+		validityLeeway: jwt.DefaultLeeway,
 	}
+
+	for _, opt := range opts {
+		opt(r)
+	}
+
+	return r
 }
 
 // Resolve fetches the VC at the given URI.
@@ -67,7 +96,6 @@ func (r *Resolver) Resolve(statusListVCURI string) (*verifiable.Credential, erro
 		}
 	}
 
-	// TODO: need to verify proof on vc - consider if validation also needs to be done (json-ld and json schema)
 	cred, err := verifiable.ParseCredential(
 		vcBytes,
 		verifiable.WithDisabledProofCheck(),
@@ -77,7 +105,35 @@ func (r *Resolver) Resolve(statusListVCURI string) (*verifiable.Credential, erro
 		return nil, fmt.Errorf("failed to parse and verify status vc: %w", err)
 	}
 
+	if r.proofCheckOpts != nil {
+		err = r.verify(cred)
+		if err != nil {
+			return nil, fmt.Errorf("verify status vc: %w", err)
+		}
+	}
+
 	return cred, nil
+}
+
+func (r *Resolver) verify(cred *verifiable.Credential) error {
+	// CheckProof rejects a VC without proof, as no embedded proof is found.
+	err := cred.CheckProof(r.proofCheckOpts...)
+	if err != nil {
+		return fmt.Errorf("check proof: %w", err)
+	}
+
+	contents := cred.Contents()
+	now := time.Now()
+
+	if contents.Issued != nil && now.Add(r.validityLeeway).Before(contents.Issued.Time) {
+		return errors.New("status vc not yet valid")
+	}
+
+	if contents.Expired != nil && !now.Before(contents.Expired.Time) {
+		return errors.New("status vc expired")
+	}
+
+	return nil
 }
 
 const (

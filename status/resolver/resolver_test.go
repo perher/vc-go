@@ -13,13 +13,19 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"testing"
+	"time"
 
+	"github.com/go-jose/go-jose/v3/jwt"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"github.com/trustbloc/did-go/doc/did"
 	model "github.com/trustbloc/did-go/doc/did/endpoint"
+	afgotime "github.com/trustbloc/did-go/doc/util/time"
 	mockvdr "github.com/trustbloc/did-go/vdr/mock"
+	kmsapi "github.com/trustbloc/kms-go/spi/kms"
 
+	"github.com/trustbloc/vc-go/proof/creator"
+	"github.com/trustbloc/vc-go/proof/testsupport"
 	"github.com/trustbloc/vc-go/status/internal/identityhub"
 	. "github.com/trustbloc/vc-go/status/resolver"
 	"github.com/trustbloc/vc-go/verifiable"
@@ -417,6 +423,118 @@ func TestResolve(t *testing.T) { //nolint:maintidx
 		require.Error(t, err)
 		require.Contains(t, err.Error(), "failed to parse and verify status vc")
 	})
+}
+
+func TestResolve_ProofCheck(t *testing.T) {
+	const (
+		issuerID = "did:example:issuer"
+		keyID    = issuerID + "#key-1"
+	)
+
+	issuerSigner, issuerChecker := testsupport.NewKMSSigVerPair(t, kmsapi.ED25519Type, keyID)
+	otherSigner, _ := testsupport.NewKMSSigVerPair(t, kmsapi.ED25519Type, keyID)
+
+	now := time.Now().Truncate(time.Second)
+
+	newStatusVC := func(issued, expired time.Time) *verifiable.Credential {
+		vc, err := verifiable.CreateCredential(verifiable.CredentialContents{
+			Context: []string{verifiable.V2ContextURI},
+			Types:   []string{verifiable.VCType, "BitstringStatusListCredential"},
+			ID:      "https://example.com/status/1",
+			Issuer:  &verifiable.Issuer{ID: issuerID},
+			Issued:  afgotime.NewTime(issued),
+			Expired: afgotime.NewTime(expired),
+			Subject: []verifiable.Subject{{ID: "https://example.com/status/1#list"}},
+		}, nil)
+		require.NoError(t, err)
+
+		return vc
+	}
+
+	signed := func(signer *creator.ProofCreator, vc *verifiable.Credential) []byte {
+		jwtVC, err := vc.CreateSignedJWTVC(false, verifiable.EdDSA, signer, keyID)
+		require.NoError(t, err)
+
+		return []byte(jwtVC.JWTEnvelope.JWT)
+	}
+
+	unsigned := func(vc *verifiable.Credential) []byte {
+		b, err := vc.MarshalJSON()
+		require.NoError(t, err)
+
+		return b
+	}
+
+	valid := newStatusVC(now.Add(-time.Hour), now.Add(time.Hour))
+	proofCheck := WithProofCheck(verifiable.WithProofChecker(issuerChecker))
+
+	tests := []struct {
+		name    string
+		vcBytes []byte
+		opts    []ResolverOpt
+		wantErr string
+	}{
+		{
+			name:    "signed vc is accepted",
+			vcBytes: signed(issuerSigner, valid),
+			opts:    []ResolverOpt{proofCheck},
+		},
+		{
+			name:    "unsigned vc is accepted without proof check",
+			vcBytes: unsigned(valid),
+		},
+		{
+			name:    "unsigned vc is rejected",
+			vcBytes: unsigned(valid),
+			opts:    []ResolverOpt{proofCheck},
+			wantErr: "proof not found",
+		},
+		{
+			name:    "vc signed by another key is rejected",
+			vcBytes: signed(otherSigner, valid),
+			opts:    []ResolverOpt{proofCheck},
+			wantErr: "check proof",
+		},
+		{
+			name:    "expired vc is rejected",
+			vcBytes: signed(issuerSigner, newStatusVC(now.Add(-2*time.Hour), now.Add(-time.Hour))),
+			opts:    []ResolverOpt{proofCheck},
+			wantErr: "status vc expired",
+		},
+		{
+			name:    "not yet valid vc is rejected",
+			vcBytes: signed(issuerSigner, newStatusVC(now.Add(jwt.DefaultLeeway+time.Second), now.Add(time.Hour))),
+			opts:    []ResolverOpt{proofCheck},
+			wantErr: "status vc not yet valid",
+		},
+		{
+			name:    "not yet valid vc within leeway is accepted",
+			vcBytes: signed(issuerSigner, newStatusVC(now.Add(time.Minute), now.Add(time.Hour))),
+			opts:    []ResolverOpt{proofCheck, WithValidityLeeway(2 * time.Minute)},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			statusServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+				_, err := w.Write(tc.vcBytes)
+				require.NoError(t, err)
+			}))
+			defer statusServer.Close()
+
+			resolver := NewResolver(http.DefaultClient, &mockvdr.VDRegistry{}, "", tc.opts...)
+
+			gotVC, err := resolver.Resolve(statusServer.URL)
+			if tc.wantErr != "" {
+				require.ErrorContains(t, err, tc.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.Equal(t, issuerID, gotVC.Contents().Issuer.ID)
+		})
+	}
 }
 
 func mockDIDQueryString(t *testing.T, objectID string) string {
