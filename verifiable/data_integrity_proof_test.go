@@ -8,11 +8,9 @@ package verifiable
 
 import (
 	_ "embed"
-	"net/http"
 	"testing"
 	"time"
 
-	"github.com/piprate/json-gold/ld"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/trustbloc/did-go/doc/did"
@@ -242,7 +240,7 @@ var ldsJWS2020V1Context []byte
 func TestCanParseRDFC2022Presentation(t *testing.T) {
 	vdr := vdrpkg.New(vdrpkg.WithVDR(jwk.New()), vdrpkg.WithVDR(key.New()))
 
-	loader := ld.NewDefaultDocumentLoader(http.DefaultClient)
+	loader := createTestDocumentLoader(t)
 	verifier, err := dataintegrity.NewVerifier(&dataintegrity.Options{
 		DIDResolver: vdr,
 	}, eddsa2022.NewVerifierInitializer(&eddsa2022.VerifierInitializerOptions{

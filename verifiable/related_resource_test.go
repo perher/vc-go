@@ -16,9 +16,10 @@ import (
 
 	"github.com/golang/mock/gomock"
 	"github.com/hashicorp/golang-lru/v2/expirable"
-	"github.com/piprate/json-gold/ld"
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
+	ldtestutil "github.com/trustbloc/did-go/doc/ld/testutil"
 	"github.com/trustbloc/vc-go/verifiable"
 )
 
@@ -32,9 +33,12 @@ var relatedResources2 []byte
 var credentialWithResource []byte
 
 func TestParseCredentialWithResource(t *testing.T) {
+	loader, err := ldtestutil.DocumentLoader()
+	require.NoError(t, err)
+
 	resp, err := verifiable.ParseCredential(
 		credentialWithResource,
-		verifiable.WithJSONLDDocumentLoader(ld.NewDefaultDocumentLoader(http.DefaultClient)),
+		verifiable.WithJSONLDDocumentLoader(loader),
 		verifiable.WithDisabledProofCheck(),
 		verifiable.WithDisabledRelatedResourceCheck(),
 	)
@@ -53,7 +57,7 @@ func TestParseCredentialWithResource(t *testing.T) {
 	assert.NotEmpty(t, data)
 
 	resp, err = verifiable.ParseCredential(data,
-		verifiable.WithJSONLDDocumentLoader(ld.NewDefaultDocumentLoader(http.DefaultClient)),
+		verifiable.WithJSONLDDocumentLoader(loader),
 		verifiable.WithDisabledProofCheck(),
 		verifiable.WithDisabledRelatedResourceCheck(),
 	)

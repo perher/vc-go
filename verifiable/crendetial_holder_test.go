@@ -8,10 +8,8 @@ package verifiable
 
 import (
 	_ "embed"
-	"net/http"
 	"testing"
 
-	"github.com/piprate/json-gold/ld"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/trustbloc/did-go/method/jwk"
@@ -36,7 +34,7 @@ func TestMustIncludeHolderProperty(t *testing.T) {
 	// using the same mechanism as the verifiable presentation, MUST include a holder property.
 	vdr := vdrpkg.New(vdrpkg.WithVDR(jwk.New()), vdrpkg.WithVDR(key.New()))
 
-	loader := ld.NewDefaultDocumentLoader(http.DefaultClient)
+	loader := createTestDocumentLoader(t)
 	verifier, err := dataintegrity.NewVerifier(&dataintegrity.Options{
 		DIDResolver: vdr,
 	}, eddsa2022.NewVerifierInitializer(&eddsa2022.VerifierInitializerOptions{
@@ -67,7 +65,7 @@ func TestHolderMustBeEqualToIssuer(t *testing.T) {
 	// using the same mechanism as the verifiable presentation, MUST include a holder property.
 	vdr := vdrpkg.New(vdrpkg.WithVDR(jwk.New()), vdrpkg.WithVDR(key.New()))
 
-	loader := ld.NewDefaultDocumentLoader(http.DefaultClient)
+	loader := createTestDocumentLoader(t)
 	verifier, err := dataintegrity.NewVerifier(&dataintegrity.Options{
 		DIDResolver: vdr,
 	}, eddsa2022.NewVerifierInitializer(&eddsa2022.VerifierInitializerOptions{
