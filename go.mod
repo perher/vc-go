@@ -43,7 +43,6 @@ require (
 	github.com/consensys/gnark-crypto v0.22.0 // indirect
 	github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.1 // indirect
 	github.com/go-jose/go-jose/v3 v3.0.5 // indirect
-	github.com/golang/protobuf v1.5.4 // indirect
 	github.com/golang/snappy v1.0.0 // indirect
 	github.com/hyperledger/fabric-amcl v0.0.0-20230602173724-9e02669dceb2 // indirect
 	github.com/mr-tron/base58 v1.3.0 // indirect
@@ -54,7 +53,7 @@ require (
 	github.com/teserakt-io/golang-ed25519 v0.0.0-20210104091850-3888c087a4c8 // indirect
 	github.com/tidwall/match v1.2.0 // indirect
 	github.com/tidwall/pretty v1.3.0 // indirect
-	github.com/tink-crypto/tink-go/v2 v2.2.0 // indirect
+	github.com/tink-crypto/tink-go/v2 v2.9.0 // indirect
 	github.com/x448/float16 v0.8.4 // indirect
 	github.com/xeipuuv/gojsonpointer v0.0.0-20190905194746-02993c407bfb // indirect
 	github.com/xeipuuv/gojsonreference v0.0.0-20180127040603-bd5ef7bd5415 // indirect
@@ -69,4 +68,4 @@ replace github.com/piprate/json-gold => github.com/perher/json-gold v0.9.1-fix.1
 
 replace github.com/trustbloc/bbs-signature-go => github.com/perher/bbs-signature-go v1.1.0
 
-replace github.com/trustbloc/kms-go => github.com/perher/kms-go v1.3.0-rc.1
+replace github.com/trustbloc/kms-go => github.com/perher/kms-go v1.3.0
