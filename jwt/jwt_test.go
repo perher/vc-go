@@ -16,8 +16,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-jose/go-jose/v3/json"
-	"github.com/go-jose/go-jose/v3/jwt"
+	gojose "github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/json"
+	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -517,7 +518,7 @@ func getJSONWebTokenWithInvalidPayload() (*JSONWebToken, error) {
 }
 
 func verifyEd25519ViaGoJose(jws string, pubKey ed25519.PublicKey, claims any) error {
-	jwtToken, err := jwt.ParseSigned(jws)
+	jwtToken, err := jwt.ParseSigned(jws, []gojose.SignatureAlgorithm{gojose.EdDSA, gojose.RS256})
 	if err != nil {
 		return fmt.Errorf("parse VC from signed JWS: %w", err)
 	}
@@ -530,7 +531,7 @@ func verifyEd25519ViaGoJose(jws string, pubKey ed25519.PublicKey, claims any) er
 }
 
 func VerifyRS256ViaGoJose(jws string, pubKey *rsa.PublicKey, claims any) error {
-	jwtToken, err := jwt.ParseSigned(jws)
+	jwtToken, err := jwt.ParseSigned(jws, []gojose.SignatureAlgorithm{gojose.EdDSA, gojose.RS256})
 	if err != nil {
 		return fmt.Errorf("parse VC from signed JWS: %w", err)
 	}

@@ -13,8 +13,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-jose/go-jose/v3"
-	"github.com/go-jose/go-jose/v3/jwt"
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/stretchr/testify/require"
 
 	"github.com/trustbloc/vc-go/proof/testsupport"
@@ -130,7 +130,7 @@ func TestV1CredJWSDecoderUnmarshal(t *testing.T) {
 			Credential: 55, // "vc" claim of invalid format
 		}
 
-		jwtCompact, err := jwt.Signed(signer).Claims(claims).CompactSerialize()
+		jwtCompact, err := jwt.Signed(signer).Claims(claims).Serialize()
 		require.NoError(t, err)
 
 		_, err = ParseCredential([]byte(jwtCompact), WithProofChecker(proofChecker))

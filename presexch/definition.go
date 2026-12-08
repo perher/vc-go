@@ -50,6 +50,8 @@ const (
 
 	credentialSchema = "credentialSchema"
 
+	jsonLDExplicit = "@explicit"
+
 	// FormatJWT presentation exchange format.
 	FormatJWT = "jwt"
 	// FormatJWTVC presentation exchange format.
@@ -1284,7 +1286,7 @@ func createNewCredential(constraints *Constraints, src, limitedCred []byte,
 				explicitPaths[explicitPath] = true
 			}
 
-			limitedCred, err = sjson.SetBytes(limitedCred, path.newPath, val)
+			limitedCred, err = sjson.SetBytes(limitedCred, escapeJSONPath(path.newPath), val)
 			if err != nil {
 				return nil, err
 			}
@@ -1307,6 +1309,20 @@ func createNewCredential(constraints *Constraints, src, limitedCred []byte,
 	}
 
 	return credential.GenerateBBSSelectiveDisclosure(doc, []byte(uuid.New().String()), sdBBSProofCreator, opts...)
+}
+
+// escapeJSONPath escapes a dot-separated gjson/sjson path so that components starting with '@'
+// are treated as literal keys. Since sjson v1.2, an unescaped leading '@' is parsed as a modifier.
+func escapeJSONPath(path string) string {
+	parts := strings.Split(path, ".")
+
+	for i, part := range parts {
+		if strings.HasPrefix(part, "@") {
+			parts[i] = `\` + part
+		}
+	}
+
+	return strings.Join(parts, ".")
 }
 
 // splitLast finds the final occurrence of split in text, and returns (everything before, everything after).
@@ -1353,7 +1369,7 @@ func compactArrayPaths(keys []string, src []byte) ([]*pathTransform, error) {
 func enhanceRevealDoc(explicitPaths map[string]bool, revealDoc, vcBytes []byte) ([]byte, error) {
 	var err error
 
-	revealDoc, err = sjson.SetBytes(revealDoc, "@explicit", true)
+	revealDoc, err = sjson.SetBytes(revealDoc, escapeJSONPath(jsonLDExplicit), true)
 	if err != nil {
 		return nil, err
 	}
@@ -1395,13 +1411,13 @@ func enhanceRevealDoc(explicitPaths map[string]bool, revealDoc, vcBytes []byte) 
 func enhanceRevealField(path string, revealDoc, vcBytes []byte) ([]byte, error) {
 	var err error
 
-	revealDoc, err = sjson.SetBytes(revealDoc, path+".@explicit", true)
+	revealDoc, err = sjson.SetBytes(revealDoc, escapeJSONPath(path+"."+jsonLDExplicit), true)
 	if err != nil {
 		return nil, err
 	}
 
 	for _, cf := range [...]string{"type", "@context"} {
-		specialFieldPath := path + "." + cf
+		specialFieldPath := escapeJSONPath(path + "." + cf)
 
 		specialFieldValue := gjson.GetBytes(vcBytes, specialFieldPath)
 		if specialFieldValue.Type == gjson.Null {
@@ -1897,12 +1913,12 @@ func typeFoundInContext(typ string, ctxObj *ld.Context) ([]string, error) {
 		return nil, nil
 	}
 
-	id, ok := td["@id"].(string)
-	if ok {
+	id := td.ID
+	if id != "" {
 		out = append(out, id)
 	}
 
-	tdCtx, ok := td["@context"].(map[string]any)
+	tdCtx, ok := td.Context.(map[string]any)
 	if !ok {
 		return out, nil
 	}

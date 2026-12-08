@@ -9,7 +9,7 @@ package rsa_test
 import (
 	"testing"
 
-	gojose "github.com/go-jose/go-jose/v3"
+	gojose "github.com/go-jose/go-jose/v4"
 	"github.com/stretchr/testify/require"
 	"github.com/trustbloc/kms-go/doc/jose/jwk"
 	kmsapi "github.com/trustbloc/kms-go/spi/kms"

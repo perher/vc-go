@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/go-jose/go-jose/v3/jwt"
+	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/stretchr/testify/require"
 
 	afjose "github.com/trustbloc/kms-go/doc/jose"
@@ -221,7 +221,7 @@ func TestParse(t *testing.T) {
 		claims, err := Parse(cfi, WithSignatureVerifier(verifier))
 		r.Error(err)
 		r.Contains(err.Error(),
-			"invalid JWT time values: go-jose/go-jose/jwt: validation field, token issued in the future (iat)")
+			"invalid JWT time values: go-jose/go-jose/jwt: validation failed, token issued in the future (iat)")
 		r.Nil(claims)
 	})
 
@@ -499,7 +499,7 @@ func TestHolderVerification(t *testing.T) {
 				r.Nil(verifiedClaims)
 
 				r.Contains(err.Error(),
-					"verify holder JWT: invalid JWT time values: go-jose/go-jose/jwt: validation field, token issued in the future (iat)") //nolint:lll
+					"verify holder JWT: invalid JWT time values: go-jose/go-jose/jwt: validation failed, token issued in the future (iat)") //nolint:lll
 			})
 
 			t.Run("error - unexpected nonce", func(t *testing.T) {
@@ -687,7 +687,7 @@ func TestHolderVerification(t *testing.T) {
 				r.Nil(verifiedClaims)
 
 				r.Contains(err.Error(),
-					"run holder verification: failed to get signature verifier from presentation claims: unmarshal jwk: unable to read jose JWK, go-jose/go-jose: unknown json web key type ''") // nolint:lll
+					"run holder verification: failed to get signature verifier from presentation claims: unmarshal jwk: unable to read jose JWK, go-jose/go-jose: missing json web key type") // nolint:lll
 			})
 
 			t.Run("error - holder verification provided, invalid jwk in cnf", func(t *testing.T) {
@@ -723,7 +723,7 @@ func TestHolderVerification(t *testing.T) {
 				r.Nil(verifiedClaims)
 
 				r.Contains(err.Error(),
-					"run holder verification: failed to get signature verifier from presentation claims: unmarshal jwk: unable to read jose JWK, go-jose/go-jose: unknown json web key type ''") // nolint:lll
+					"run holder verification: failed to get signature verifier from presentation claims: unmarshal jwk: unable to read jose JWK, go-jose/go-jose: missing json web key type") // nolint:lll
 			})
 
 			t.Run("error - holder verification provided with EdDSA, jwk in cnf is RSA", func(t *testing.T) {

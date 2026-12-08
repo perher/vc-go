@@ -10,8 +10,8 @@ import (
 	"crypto/rsa"
 	"testing"
 
-	"github.com/go-jose/go-jose/v3"
-	"github.com/go-jose/go-jose/v3/jwt"
+	"github.com/go-jose/go-jose/v4"
+	"github.com/go-jose/go-jose/v4/jwt"
 	"github.com/stretchr/testify/require"
 
 	"github.com/trustbloc/vc-go/proof/creator"
@@ -76,7 +76,7 @@ func TestUnmarshalPresJWSClaims(t *testing.T) {
 			Presentation: 55, // "vp" claim of invalid format
 		}
 
-		token, err := jwt.Signed(signer).Claims(claims).CompactSerialize()
+		token, err := jwt.Signed(signer).Claims(claims).Serialize()
 		require.NoError(t, err)
 
 		uc, err := unmarshalPresJWSClaims(token, proofChecker)

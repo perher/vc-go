@@ -10,8 +10,8 @@ import (
 	"encoding/base64"
 	"testing"
 
-	"github.com/btcsuite/btcutil/base58"
-	gojose "github.com/go-jose/go-jose/v3"
+	"github.com/btcsuite/btcd/address/v2/base58"
+	gojose "github.com/go-jose/go-jose/v4"
 	"github.com/stretchr/testify/require"
 	"github.com/trustbloc/did-go/doc/ld/proof"
 	"github.com/trustbloc/kms-go/doc/jose/jwk"
