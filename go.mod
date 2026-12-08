@@ -36,13 +36,11 @@ require (
 require (
 	github.com/IBM/mathlib v0.3.2 // indirect
 	github.com/bits-and-blooms/bitset v1.30.0 // indirect
-	github.com/btcsuite/btcutil v1.0.3-0.20201208143702-a53e38424cce // indirect
 	github.com/cayleygraph/quad v1.3.0 // indirect
 	github.com/cenkalti/backoff/v4 v4.3.0 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/consensys/gnark-crypto v0.22.0 // indirect
 	github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.1 // indirect
-	github.com/go-jose/go-jose/v3 v3.0.5 // indirect
 	github.com/golang/snappy v1.0.0 // indirect
 	github.com/hyperledger/fabric-amcl v0.0.0-20230602173724-9e02669dceb2 // indirect
 	github.com/mr-tron/base58 v1.3.0 // indirect
@@ -69,3 +67,5 @@ replace github.com/piprate/json-gold => github.com/perher/json-gold v0.9.1-fix.1
 replace github.com/trustbloc/bbs-signature-go => github.com/perher/bbs-signature-go v1.1.0
 
 replace github.com/trustbloc/kms-go => github.com/perher/kms-go v1.3.0
+
+replace github.com/trustbloc/did-go => github.com/perher/did-go v1.4.0
