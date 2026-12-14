@@ -8,6 +8,7 @@ SPDX-License-Identifier: Apache-2.0
 package status_test
 
 import (
+	"encoding/base64"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -321,6 +322,86 @@ func TestClient_VerifyStatus(t *testing.T) {
 			require.Contains(t, err.Error(), "failed to decode bits")
 		})
 	})
+}
+
+// TestClient_VerifyStatus_EncodedListAlphabets verifies that a StatusList2021 encodedList is accepted in both
+// RFC 4648 alphabets, since the draft doesn't say which one.
+func TestClient_VerifyStatus_EncodedListAlphabets(t *testing.T) {
+	t.Parallel()
+
+	revokedAt1, err := bitstring.Encode(bool2bits([]bool{false, true}))
+	require.NoError(t, err)
+
+	raw, err := base64.RawURLEncoding.DecodeString(revokedAt1)
+	require.NoError(t, err)
+
+	tests := []struct {
+		name        string
+		encodedList string
+		index       int
+		wantErr     string
+	}{
+		{
+			name:        "standard base64",
+			encodedList: "H4sIAAAAAAAA/+3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA",
+			index:       0,
+		},
+		{
+			name:        "raw base64url",
+			encodedList: base64.RawURLEncoding.EncodeToString(raw),
+			index:       1,
+			wantErr:     "revoked",
+		},
+		{
+			name:        "raw standard base64",
+			encodedList: base64.RawStdEncoding.EncodeToString(raw),
+			index:       1,
+			wantErr:     "revoked",
+		},
+		{
+			name:        "padded standard base64",
+			encodedList: base64.StdEncoding.EncodeToString(raw),
+			index:       1,
+			wantErr:     "revoked",
+		},
+		{
+			name:        "unset bit in standard base64",
+			encodedList: base64.StdEncoding.EncodeToString(raw),
+			index:       0,
+		},
+		{
+			name:        "reject mixed alphabets",
+			encodedList: "H4sIAAAAAAAA_+3BMQEAAADCoPVPbQwfoAAAAAAAAAAAAAAAAAAAAIC3AYbSVKsAQAAA",
+			wantErr:     "failed to decode bits",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			client := &Client{
+				ValidatorGetter: func(string) (api.Validator, error) {
+					return &mockValidator{GetStatusListIndexVal: tt.index, GetStatusPurposeVal: StatusPurposeRevocation}, nil
+				},
+				Resolver: &mockResolver{Cred: createTestCredential(t, verifiable.CredentialContents{
+					Context: []string{verifiable.V1ContextURI},
+					Issuer:  &verifiable.Issuer{ID: issuerID},
+					Subject: []verifiable.Subject{{CustomFields: map[string]interface{}{"encodedList": tt.encodedList}}},
+				})},
+			}
+
+			err := client.VerifyStatus(createTestCredential(t, verifiable.CredentialContents{
+				Status: []*verifiable.TypedID{{}},
+				Issuer: &verifiable.Issuer{ID: issuerID},
+			}))
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
 }
 
 type mockValidator struct {

@@ -14,6 +14,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/multiformats/go-multibase"
 )
@@ -43,7 +44,11 @@ func Decode(src string, opts ...Opt) ([]byte, error) {
 	} else {
 		decodedBits, err = base64.RawURLEncoding.DecodeString(src)
 		if err != nil {
-			return nil, err
+			// StatusList2021 says only "base-64 encoded [RFC4648]"
+			var stdErr error
+			if decodedBits, stdErr = base64.RawStdEncoding.DecodeString(strings.TrimRight(src, "=")); stdErr != nil {
+				return nil, err
+			}
 		}
 	}
 
