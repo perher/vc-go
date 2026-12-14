@@ -375,7 +375,7 @@ func bool2bits(data []bool) []byte {
 
 	for i, datum := range data {
 		if datum {
-			out[i/8] |= 1 << (i % 8)
+			out[i/8] |= 1 << (7 - i%8)
 		}
 	}
 
