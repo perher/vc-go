@@ -6,21 +6,24 @@ SPDX-License-Identifier: Apache-2.0
 package verifiable
 
 import (
+	"bytes"
 	"crypto/ed25519"
 	"crypto/sha256"
 	_ "embed"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
+	"io"
 	"net/http"
 	"testing"
 
 	"github.com/btcsuite/btcd/address/v2/base58"
 	"github.com/google/uuid"
-	jsonld "github.com/piprate/json-gold/ld"
 	"github.com/stretchr/testify/require"
 	"github.com/trustbloc/did-go/method/key"
 	"github.com/trustbloc/did-go/method/web"
 	vdrpkg "github.com/trustbloc/did-go/vdr"
+	vdrapi "github.com/trustbloc/did-go/vdr/api"
 
 	"github.com/trustbloc/vc-go/crypto-ext/testutil"
 	"github.com/trustbloc/vc-go/dataintegrity"
@@ -33,6 +36,7 @@ import (
 	"github.com/trustbloc/vc-go/proof/testsupport"
 
 	"github.com/trustbloc/bbs-signature-go/bbs12381g2pub"
+	"github.com/trustbloc/did-go/doc/did"
 	ldcontext "github.com/trustbloc/did-go/doc/ld/context"
 	jsonldsig "github.com/trustbloc/did-go/doc/ld/processor"
 	"github.com/trustbloc/kms-go/doc/jose/jwk/jwksupport"
@@ -1174,10 +1178,50 @@ var exampleUscis []byte
 //go:embed testdata/example-vcs.json
 var exampleVCS []byte
 
-func TestIntegrationCred(t *testing.T) {
-	vdr := vdrpkg.New(vdrpkg.WithVDR(web.New()))
+//go:embed testdata/did-web-dhs-svip-uscis-oidp.json
+var didWebUSCISDoc []byte
 
-	docLoaded := jsonld.NewDefaultDocumentLoader(http.DefaultClient)
+type offlineDIDWebResolver struct {
+	registry *vdrpkg.Registry
+	client   *http.Client
+}
+
+func newOfflineDIDWebResolver(docs map[string][]byte) *offlineDIDWebResolver {
+	return &offlineDIDWebResolver{
+		registry: vdrpkg.New(vdrpkg.WithVDR(web.New())),
+		client:   &http.Client{Transport: staticDocTransport(docs)},
+	}
+}
+
+type staticDocTransport map[string][]byte
+
+func (t staticDocTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	doc, ok := t[req.URL.String()]
+	if !ok {
+		return nil, fmt.Errorf("no offline document for %s", req.URL)
+	}
+
+	return &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(bytes.NewReader(doc)),
+		Request:    req,
+	}, nil
+}
+
+func (r *offlineDIDWebResolver) Resolve(didID string, opts ...vdrapi.DIDMethodOption) (*did.DocResolution, error) {
+	return r.registry.Resolve(didID, append(opts, vdrapi.WithOption(web.HTTPClientOpt, r.client))...)
+}
+
+func TestIntegrationCred(t *testing.T) {
+	vdr := newOfflineDIDWebResolver(map[string][]byte{
+		"https://dhs-svip.github.io/ns/uscis/oidp/did.json": didWebUSCISDoc,
+	})
+
+	docLoaded := createTestDocumentLoader(t, ldcontext.Document{
+		URL:     "https://w3id.org/citizenship/v4rc1",
+		Content: citizenshipV4rc1Context,
+	})
 	verifier, err := dataintegrity.NewVerifier(&dataintegrity.Options{
 		DIDResolver: vdr,
 	}, eddsa2022.NewVerifierInitializer(&eddsa2022.VerifierInitializerOptions{
@@ -1188,7 +1232,7 @@ func TestIntegrationCred(t *testing.T) {
 	require.NoError(t, err)
 
 	resp, err := ParseCredential(exampleUscis,
-		WithJSONLDDocumentLoader(jsonld.NewDefaultDocumentLoader(http.DefaultClient)),
+		WithJSONLDDocumentLoader(docLoaded),
 		WithDataIntegrityVerifier(verifier),
 	)
 
@@ -1197,9 +1241,9 @@ func TestIntegrationCred(t *testing.T) {
 }
 
 func TestVCSCred(t *testing.T) {
-	vdr := vdrpkg.New(vdrpkg.WithVDR(web.New()), vdrpkg.WithVDR(key.New()))
+	vdr := vdrpkg.New(vdrpkg.WithVDR(key.New()))
 
-	docLoaded := jsonld.NewDefaultDocumentLoader(http.DefaultClient)
+	docLoaded := createTestDocumentLoader(t)
 	verifier, err := dataintegrity.NewVerifier(&dataintegrity.Options{
 		DIDResolver: vdr,
 	}, eddsa2022.NewVerifierInitializer(&eddsa2022.VerifierInitializerOptions{
@@ -1210,7 +1254,7 @@ func TestVCSCred(t *testing.T) {
 	require.NoError(t, err)
 
 	resp, err := ParseCredential(exampleVCS,
-		WithJSONLDDocumentLoader(jsonld.NewDefaultDocumentLoader(http.DefaultClient)),
+		WithJSONLDDocumentLoader(docLoaded),
 		WithDataIntegrityVerifier(verifier),
 	)
 
